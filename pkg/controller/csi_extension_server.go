@@ -37,119 +37,41 @@ import (
 // StateReady resembles ready state
 const StateReady = "Ready"
 
-// CreateVolumeGroupSnapshot creates volume group snapshot
-func (s *Service) CreateVolumeGroupSnapshot(ctx context.Context, request *vgsext.CreateVolumeGroupSnapshotRequest) (*vgsext.CreateVolumeGroupSnapshotResponse, error) {
-	log.Infof("CreateVolumeGroupSnapshot called with req: %v", request)
+// CreateVolumeGroupSnapshotExt creates volume group snapshot (Dell extension implementation)
+// This implements the vgsext.VolumeGroupSnapshotServer interface
+func (s *Service) CreateVolumeGroupSnapshotExt(ctx context.Context, request *vgsext.CreateVolumeGroupSnapshotRequest) (*vgsext.CreateVolumeGroupSnapshotResponse, error) {
+	log.Infof("CreateVolumeGroupSnapshotExt called with req: %v", request)
+	defer log.Info("CreateVolumeGroupSnapshotExt completed")
 
 	err := validateCreateVGSreq(request)
 	if err != nil {
-		log.Errorf("Error from CreateVolumeGroupSnapshot: %v ", err)
+		log.Errorf("Error from CreateVolumeGroupSnapshotExt: %v ", err)
 		return nil, err
 	}
-	var reqParams gopowerstore.VolumeGroupSnapshotCreate
-	reqParams.Name = request.GetName()
-	reqParams.Description = request.GetDescription()
-	parsedVolHandle := strings.Split(request.SourceVolumeIDs[0], "/")
-	var arr string
-	if len(parsedVolHandle) >= 2 {
-		arr = parsedVolHandle[1]
-	}
 
-	var sourceVols []string
-	var volGroup gopowerstore.VolumeGroup
-	var snapsList []*vgsext.Snapshot
-	var int64CreationTime int64
-	var existingVgID string
-
-	for _, v := range request.GetSourceVolumeIDs() {
-		sourceVols = append(sourceVols, strings.Split(v, "/")[0])
-	}
-	// To create volume group
-	vgParams := gopowerstore.VolumeGroupCreate{
-		Name:        request.GetName(),
-		Description: request.GetDescription(),
-		VolumeIDs:   sourceVols,
-	}
-
-	gotVg, err := s.Arrays()[arr].GetClient().GetVolumeGroupByName(ctx, request.GetName())
+	// Call the shared internal implementation
+	result, err := s.createVolumeGroupSnapshotInternal(ctx, request.GetName(), request.GetDescription(), request.GetSourceVolumeIDs())
 	if err != nil {
-		if apiError, ok := err.(gopowerstore.APIError); !(ok && apiError.NotFound()) {
-			return nil, status.Errorf(codes.Internal, "Error getting volume group by name: %s", err.Error())
-		}
+		return nil, err
 	}
 
-	// Check whether volume group already exists, if yes proceed to create a snapshot else create a new volume group
-	if gotVg.ID != "" {
-		// taking the existing volume group to re-create
-		existingVgID = gotVg.ID
-		// add members to existing volume group before taking snapshot
-		_, err := s.Arrays()[arr].GetClient().AddMembersToVolumeGroup(ctx, &gopowerstore.VolumeGroupMembers{VolumeIDs: sourceVols}, existingVgID)
-		if err != nil {
-			if apiError, ok := err.(gopowerstore.APIError); !(ok && apiError.VolumeNameIsAlreadyUse()) {
-				return nil, status.Errorf(codes.Internal, "Error adding volume group members: %s", err.Error())
-			}
-		}
-	} else {
-		r, err := s.Arrays()[arr].GetClient().GetVolumeGroupsByVolumeID(ctx, vgParams.VolumeIDs[0])
-		if err != nil {
-			if apiError, ok := err.(gopowerstore.APIError); !(ok && apiError.NotFound()) {
-				return nil, status.Errorf(codes.Internal, "Error getting volume group by volume ID: %s", err.Error())
-			}
-		}
-		if len(r.VolumeGroup) == 0 {
-			resp, err := s.Arrays()[arr].GetClient().CreateVolumeGroup(ctx, &vgParams)
-			if err != nil {
-				if apiError, ok := err.(gopowerstore.APIError); !(ok && apiError.VolumeNameIsAlreadyUse()) {
-					return nil, status.Errorf(codes.Internal, "Error creating volume group: %s", err.Error())
-				}
-			}
-			if resp.ID != "" {
-				existingVgID = resp.ID
-			}
-		} else {
-			existingVgID = r.VolumeGroup[0].ID
-		}
-	}
-	if existingVgID != "" {
-		resp, err := s.Arrays()[arr].GetClient().CreateVolumeGroupSnapshot(ctx, existingVgID, &reqParams)
-		if err != nil {
-			if apiError, ok := err.(gopowerstore.APIError); !(ok && apiError.VolumeNameIsAlreadyUse()) {
-				return nil, status.Errorf(codes.Internal, "Error creating volume group snapshot: %s", err.Error())
-			}
-		}
-
-		volGroup, err = s.Arrays()[arr].GetClient().GetVolumeGroup(ctx, resp.ID)
-		if err != nil {
-			if apiError, ok := err.(gopowerstore.APIError); !(ok && apiError.VolumeNameIsAlreadyUse()) {
-				return nil, status.Errorf(codes.Internal, "Error getting volume group snapshot: %s", err.Error())
-			}
-		}
-		etime, _ := time.Parse(time.RFC3339, volGroup.CreationTimeStamp)
-		int64CreationTime = etime.Unix() * 1000000000 // we need to convert to nano seconds
-
-		for _, v := range volGroup.Volumes {
-			var snapState bool
-			if v.State == StateReady {
-				snapState = true
-			}
-			volID := strings.Split(request.SourceVolumeIDs[0], "/")
-			if len(volID) >= 3 {
-				snapsList = append(snapsList, &vgsext.Snapshot{
-					Name:          v.Name,
-					SnapId:        v.ID + "/" + arr + "/" + volID[2],
-					ReadyToUse:    snapState,
-					CapacityBytes: v.Size,
-					SourceId:      v.ProtectionData.SourceID + "/" + arr + "/" + volID[2],
-					CreationTime:  int64CreationTime,
-				})
-			}
-		}
+	// Convert to Dell extension response format
+	var snapsList []*vgsext.Snapshot
+	for _, snap := range result.Snapshots {
+		snapsList = append(snapsList, &vgsext.Snapshot{
+			Name:          snap.Name,
+			SnapId:        snap.SnapID,
+			ReadyToUse:    snap.ReadyToUse,
+			CapacityBytes: snap.CapacityBytes,
+			SourceId:      snap.SourceID,
+			CreationTime:  snap.CreationTime,
+		})
 	}
 
 	return &vgsext.CreateVolumeGroupSnapshotResponse{
-		SnapshotGroupID: volGroup.ID,
+		SnapshotGroupID: result.SnapshotGroupID,
 		Snapshots:       snapsList,
-		CreationTime:    int64CreationTime,
+		CreationTime:    result.CreationTime,
 	}, nil
 }
 
@@ -468,4 +390,20 @@ func checkIfEntryIsLatest(timestamp strfmt.DateTime) bool {
 		return true
 	}
 	return false
+}
+
+// VolumeGroupSnapshotServerWrapper wraps the Service to implement the Dell extension VolumeGroupSnapshotServer interface
+// This is needed because the CSI standard also defines CreateVolumeGroupSnapshot with a different signature
+type VolumeGroupSnapshotServerWrapper struct {
+	*Service
+}
+
+// CreateVolumeGroupSnapshot implements the Dell extension VolumeGroupSnapshotServer interface
+func (w *VolumeGroupSnapshotServerWrapper) CreateVolumeGroupSnapshot(ctx context.Context, request *vgsext.CreateVolumeGroupSnapshotRequest) (*vgsext.CreateVolumeGroupSnapshotResponse, error) {
+	return w.Service.CreateVolumeGroupSnapshotExt(ctx, request)
+}
+
+// NewVolumeGroupSnapshotServerWrapper creates a new wrapper for the Dell extension
+func NewVolumeGroupSnapshotServerWrapper(s *Service) *VolumeGroupSnapshotServerWrapper {
+	return &VolumeGroupSnapshotServerWrapper{Service: s}
 }

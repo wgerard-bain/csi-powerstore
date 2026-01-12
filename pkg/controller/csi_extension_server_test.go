@@ -612,7 +612,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 					Name:            validGroupName,
 					SourceVolumeIDs: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &req)
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &req)
 
 				gomega.Expect(err).To(gomega.BeNil())
 				gomega.Expect(res.SnapshotGroupID).To(gomega.Equal(validGroupID))
@@ -644,7 +644,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 					Name:            validGroupName,
 					SourceVolumeIDs: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &req)
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &req)
 
 				gomega.Expect(err).To(gomega.BeNil())
 				gomega.Expect(res.SnapshotGroupID).To(gomega.Equal(validGroupID))
@@ -653,7 +653,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 
 		ginkgo.When("should not create volume group snapshot with invalid request", func() {
 			ginkgo.It("volume group name is empty in the request", func() {
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &vgsext.CreateVolumeGroupSnapshotRequest{})
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &vgsext.CreateVolumeGroupSnapshotRequest{})
 
 				gomega.Expect(err).Error()
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("Name to be set"))
@@ -661,7 +661,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 			})
 
 			ginkgo.It("volume group name length is greater than 27 in the request", func() {
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &vgsext.CreateVolumeGroupSnapshotRequest{
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &vgsext.CreateVolumeGroupSnapshotRequest{
 					Name: "1234561111111111111111111112",
 				})
 
@@ -671,7 +671,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 			})
 
 			ginkgo.It("source volumes are not present in the request", func() {
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &vgsext.CreateVolumeGroupSnapshotRequest{
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &vgsext.CreateVolumeGroupSnapshotRequest{
 					Name: validGroupName,
 				})
 
@@ -692,7 +692,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 					Name:            validGroupName,
 					SourceVolumeIDs: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &req)
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &req)
 
 				gomega.Expect(err).Error()
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("Error getting volume group by name"))
@@ -714,7 +714,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 					Name:            validGroupName,
 					SourceVolumeIDs: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &req)
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &req)
 
 				gomega.Expect(err).Error()
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("Error adding volume group members"))
@@ -733,7 +733,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 					Name:            validGroupName,
 					SourceVolumeIDs: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &req)
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &req)
 
 				gomega.Expect(err).Error()
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("Error getting volume group by volume ID"))
@@ -758,7 +758,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 					Name:            validGroupName,
 					SourceVolumeIDs: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &req)
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &req)
 
 				gomega.Expect(err).Error()
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("Error creating volume group"))
@@ -784,7 +784,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 					Name:            validGroupName,
 					SourceVolumeIDs: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &req)
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &req)
 
 				gomega.Expect(err).Error()
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("Error creating volume group snapshot"))
@@ -812,7 +812,7 @@ var _ = ginkgo.Describe("csi-extension-server", func() {
 					Name:            validGroupName,
 					SourceVolumeIDs: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), &req)
+				res, err := ctrlSvc.CreateVolumeGroupSnapshotExt(context.Background(), &req)
 
 				gomega.Expect(err).Error()
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("Error getting volume group snapshot"))

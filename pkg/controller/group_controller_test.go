@@ -293,7 +293,7 @@ func TestCreateVolumeGroupSnapshot_CSI(t *testing.T) {
 			svc, mockClient := setupGroupControllerTest()
 			tt.setup(mockClient)
 
-			resp, err := svc.CSICreateVolumeGroupSnapshot(context.Background(), tt.req)
+			resp, err := svc.CreateVolumeGroupSnapshot(context.Background(), tt.req)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -654,7 +654,7 @@ func TestCreateVolumeGroupSnapshot_CSI_EdgeCases(t *testing.T) {
 			svc, mockClient := setupGroupControllerTest()
 			tt.setup(mockClient)
 
-			resp, err := svc.CSICreateVolumeGroupSnapshot(context.Background(), tt.req)
+			resp, err := svc.CreateVolumeGroupSnapshot(context.Background(), tt.req)
 
 			if tt.wantErr {
 				assert.Error(t, err)

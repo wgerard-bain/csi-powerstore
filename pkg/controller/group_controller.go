@@ -22,7 +22,6 @@ import (
 	"time"
 
 	csi "github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/dell/csi-powerstore/v2/pkg/array"
 	"github.com/dell/gopowerstore"
 	log "github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
@@ -36,11 +35,11 @@ func (s *Service) GroupControllerGetCapabilities(ctx context.Context, req *csi.G
 	defer log.Info("GroupControllerGetCapabilities completed")
 
 	return &csi.GroupControllerGetCapabilitiesResponse{
-		Capabilities: []*csi.GroupControllerCapability{
+		Capabilities: []*csi.GroupControllerServiceCapability{
 			{
-				Type: &csi.GroupControllerCapability_Rpc{
-					Rpc: &csi.GroupControllerCapability_RPC{
-						Type: csi.GroupControllerCapability_RPC_CREATE_DELETE_GET_VOLUME_GROUP_SNAPSHOT,
+				Type: &csi.GroupControllerServiceCapability_Rpc{
+					Rpc: &csi.GroupControllerServiceCapability_RPC{
+						Type: csi.GroupControllerServiceCapability_RPC_CREATE_DELETE_GET_VOLUME_GROUP_SNAPSHOT,
 					},
 				},
 			},
@@ -105,40 +104,44 @@ func (s *Service) DeleteVolumeGroupSnapshot(ctx context.Context, req *csi.Delete
 		return nil, status.Error(codes.InvalidArgument, "group snapshot ID to be deleted is required")
 	}
 
-	// Parse the group snapshot ID to get array info
-	// The snapshot IDs in the request have the format: {uuid}/{arrayGlobalID}/{protocol}
-	// We can use them to determine the array
-	var arrayID string
-	for _, snapID := range req.GetSnapshotIds() {
-		parts := strings.Split(snapID, "/")
-		if len(parts) >= 2 {
-			arrayID = parts[1]
-			break
-		}
+	// Parse the group snapshot ID to get UUID and array info
+	// Format: {uuid}/{arrayGlobalID}/{protocol}
+	parts := strings.Split(groupSnapshotID, "/")
+	if len(parts) < 2 {
+		return nil, status.Error(codes.InvalidArgument, "invalid group snapshot ID format")
 	}
 
-	// If no snapshot IDs provided, try to find the volume group across arrays
-	if arrayID == "" {
+	groupUUID := parts[0]
+	arrayID := parts[1]
+
+	arr, ok := s.Arrays()[arrayID]
+	if !ok {
+		// Array not found - try to find in other arrays or return success (idempotent)
 		for arrID, arr := range s.Arrays() {
-			_, err := arr.GetClient().GetVolumeGroup(ctx, groupSnapshotID)
+			_, err := arr.GetClient().GetVolumeGroup(ctx, groupUUID)
 			if err == nil {
 				arrayID = arrID
 				break
 			}
 		}
+		arr, ok = s.Arrays()[arrayID]
+		if !ok {
+			// Volume group not found in any array - return success (idempotent)
+			return &csi.DeleteVolumeGroupSnapshotResponse{}, nil
+		}
 	}
 
-	if arrayID == "" {
-		// Volume group not found - return success (idempotent)
-		return &csi.DeleteVolumeGroupSnapshotResponse{}, nil
+	// Check if the volume group exists
+	_, err := arr.GetClient().GetVolumeGroup(ctx, groupUUID)
+	if err != nil {
+		if apiError, ok := err.(gopowerstore.APIError); ok && apiError.NotFound() {
+			// Volume group not found - return success (idempotent)
+			return &csi.DeleteVolumeGroupSnapshotResponse{}, nil
+		}
+		return nil, status.Errorf(codes.Internal, "failed to get volume group snapshot: %s", err.Error())
 	}
 
-	arr, ok := s.Arrays()[arrayID]
-	if !ok {
-		return nil, status.Error(codes.InvalidArgument, "failed to find array with given ID")
-	}
-
-	_, err := arr.GetClient().DeleteVolumeGroup(ctx, groupSnapshotID)
+	_, err = arr.GetClient().DeleteVolumeGroup(ctx, groupUUID)
 	if err != nil {
 		if apiError, ok := err.(gopowerstore.APIError); ok && apiError.NotFound() {
 			return &csi.DeleteVolumeGroupSnapshotResponse{}, nil
@@ -159,48 +162,31 @@ func (s *Service) GetVolumeGroupSnapshot(ctx context.Context, req *csi.GetVolume
 		return nil, status.Error(codes.InvalidArgument, "group snapshot ID is required")
 	}
 
-	// Parse the snapshot IDs to get the array and protocol info
-	var arrayID, protocol string
-	for _, snapID := range req.GetSnapshotIds() {
-		parts := strings.Split(snapID, "/")
-		if len(parts) >= 3 {
-			arrayID = parts[1]
-			protocol = parts[2]
-			break
-		}
+	// Parse the group snapshot ID to get UUID and array info
+	// Format: {uuid}/{arrayGlobalID}/{protocol}
+	parts := strings.Split(groupSnapshotID, "/")
+	if len(parts) < 2 {
+		return nil, status.Error(codes.InvalidArgument, "invalid group snapshot ID format")
 	}
 
-	// If no snapshot IDs provided, search across arrays
-	var volGroup gopowerstore.VolumeGroup
-	var foundArrayID string
-	if arrayID == "" {
-		for arrID, arr := range s.Arrays() {
-			vg, err := arr.GetClient().GetVolumeGroup(ctx, groupSnapshotID)
-			if err == nil {
-				volGroup = vg
-				foundArrayID = arrID
-				break
-			}
-		}
-		if foundArrayID == "" {
+	groupUUID := parts[0]
+	arrayID := parts[1]
+	protocol := "scsi" // default protocol
+	if len(parts) >= 3 {
+		protocol = parts[2]
+	}
+
+	arr, ok := s.Arrays()[arrayID]
+	if !ok {
+		return nil, status.Error(codes.InvalidArgument, "failed to find array with given ID")
+	}
+
+	volGroup, err := arr.GetClient().GetVolumeGroup(ctx, groupUUID)
+	if err != nil {
+		if apiError, ok := err.(gopowerstore.APIError); ok && apiError.NotFound() {
 			return nil, status.Errorf(codes.NotFound, "volume group snapshot %s not found", groupSnapshotID)
 		}
-		arrayID = foundArrayID
-		protocol = "scsi" // default protocol if not provided
-	} else {
-		arr, ok := s.Arrays()[arrayID]
-		if !ok {
-			return nil, status.Error(codes.InvalidArgument, "failed to find array with given ID")
-		}
-
-		var err error
-		volGroup, err = arr.GetClient().GetVolumeGroup(ctx, groupSnapshotID)
-		if err != nil {
-			if apiError, ok := err.(gopowerstore.APIError); ok && apiError.NotFound() {
-				return nil, status.Errorf(codes.NotFound, "volume group snapshot %s not found", groupSnapshotID)
-			}
-			return nil, status.Errorf(codes.Internal, "failed to get volume group snapshot: %s", err.Error())
-		}
+		return nil, status.Errorf(codes.Internal, "failed to get volume group snapshot: %s", err.Error())
 	}
 
 	// Parse creation time

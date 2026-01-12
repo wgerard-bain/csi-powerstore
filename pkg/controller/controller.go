@@ -1612,6 +1612,32 @@ func (s *Service) RegisterAdditionalServers(server *grpc.Server) {
 	csiext.RegisterReplicationServer(server, s)
 	vgsext.RegisterVolumeGroupSnapshotServer(server, s)
 	podmon.RegisterPodmonServer(server, s)
+	// Register native CSI GroupControllerServer for CSI 1.8+ compliance
+	csi.RegisterGroupControllerServer(server, s)
+}
+
+// GroupControllerGetCapabilities returns the capabilities supported by the GroupController service
+func (s *Service) GroupControllerGetCapabilities(_ context.Context, _ *csi.GroupControllerGetCapabilitiesRequest) (*csi.GroupControllerGetCapabilitiesResponse, error) {
+	newCap := func(capability csi.GroupControllerServiceCapability_RPC_Type) *csi.GroupControllerServiceCapability {
+		return &csi.GroupControllerServiceCapability{
+			Type: &csi.GroupControllerServiceCapability_Rpc{
+				Rpc: &csi.GroupControllerServiceCapability_RPC{
+					Type: capability,
+				},
+			},
+		}
+	}
+
+	var capabilities []*csi.GroupControllerServiceCapability
+	for _, capability := range []csi.GroupControllerServiceCapability_RPC_Type{
+		csi.GroupControllerServiceCapability_RPC_CREATE_DELETE_GET_VOLUME_GROUP_SNAPSHOT,
+	} {
+		capabilities = append(capabilities, newCap(capability))
+	}
+
+	return &csi.GroupControllerGetCapabilitiesResponse{
+		Capabilities: capabilities,
+	}, nil
 }
 
 // ProbeController probes the controller service

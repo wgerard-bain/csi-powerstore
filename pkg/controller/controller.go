@@ -51,6 +51,7 @@ import (
 // This essentially serves as a wrapper for controller service that is used in ephemeral volumes.
 type Interface interface {
 	csi.ControllerServer
+	csi.GroupControllerServer
 	ProbeController(context.Context, *commonext.ProbeControllerRequest) (*commonext.ProbeControllerResponse, error)
 	RegisterAdditionalServers(*grpc.Server)
 	array.Consumer
@@ -1609,9 +1610,13 @@ func (s *Service) ControllerGetVolume(ctx context.Context, req *csi.ControllerGe
 
 // RegisterAdditionalServers registers replication extension
 func (s *Service) RegisterAdditionalServers(server *grpc.Server) {
+	// Existing Dell extensions (keep for backward compatibility)
 	csiext.RegisterReplicationServer(server, s)
 	vgsext.RegisterVolumeGroupSnapshotServer(server, s)
 	podmon.RegisterPodmonServer(server, s)
+
+	// CSI standard GroupController service (CSI v1.8+)
+	csi.RegisterGroupControllerServer(server, s)
 }
 
 // ProbeController probes the controller service

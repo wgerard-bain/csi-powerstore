@@ -93,9 +93,34 @@ var _ = ginkgo.Describe("CSIIdentityService", func() {
 							},
 						},
 					},
+					{
+						Type: &csi.PluginCapability_Service_{
+							Service: &csi.PluginCapability_Service{
+								Type: csi.PluginCapability_Service_GROUP_CONTROLLER_SERVICE,
+							},
+						},
+					},
 				},
 			},
 			))
+		})
+
+		ginkgo.It("should include GROUP_CONTROLLER_SERVICE capability", func() {
+			res, err := idntySvc.GetPluginCapabilities(context.Background(), &csi.GetPluginCapabilitiesRequest{})
+			gomega.Expect(err).To(gomega.BeNil())
+			gomega.Expect(res).ToNot(gomega.BeNil())
+
+			// Find the GROUP_CONTROLLER_SERVICE capability
+			found := false
+			for _, cap := range res.Capabilities {
+				if svc := cap.GetService(); svc != nil {
+					if svc.GetType() == csi.PluginCapability_Service_GROUP_CONTROLLER_SERVICE {
+						found = true
+						break
+					}
+				}
+			}
+			gomega.Expect(found).To(gomega.BeTrue(), "GROUP_CONTROLLER_SERVICE capability should be advertised")
 		})
 	})
 

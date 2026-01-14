@@ -51,7 +51,6 @@ import (
 // This essentially serves as a wrapper for controller service that is used in ephemeral volumes.
 type Interface interface {
 	csi.ControllerServer
-	csi.GroupControllerServer
 	ProbeController(context.Context, *commonext.ProbeControllerRequest) (*commonext.ProbeControllerResponse, error)
 	RegisterAdditionalServers(*grpc.Server)
 	array.Consumer
@@ -1616,7 +1615,8 @@ func (s *Service) RegisterAdditionalServers(server *grpc.Server) {
 	podmon.RegisterPodmonServer(server, s)
 
 	// CSI standard GroupController service (CSI v1.8+)
-	csi.RegisterGroupControllerServer(server, s)
+	// Uses a wrapper to avoid method signature conflict with Dell extension
+	csi.RegisterGroupControllerServer(server, NewGroupControllerService(s))
 }
 
 // ProbeController probes the controller service

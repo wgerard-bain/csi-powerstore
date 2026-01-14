@@ -30,8 +30,20 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// GroupControllerService is a wrapper that implements the CSI standard GroupControllerServer interface.
+// This is needed because the Dell extension and CSI standard both define CreateVolumeGroupSnapshot
+// with different signatures, and Go doesn't allow methods with the same name but different signatures.
+type GroupControllerService struct {
+	svc *Service
+}
+
+// NewGroupControllerService creates a new GroupControllerService wrapper
+func NewGroupControllerService(svc *Service) *GroupControllerService {
+	return &GroupControllerService{svc: svc}
+}
+
 // GroupControllerGetCapabilities returns the capabilities of the group controller service
-func (s *Service) GroupControllerGetCapabilities(_ context.Context, _ *csi.GroupControllerGetCapabilitiesRequest) (*csi.GroupControllerGetCapabilitiesResponse, error) {
+func (g *GroupControllerService) GroupControllerGetCapabilities(_ context.Context, _ *csi.GroupControllerGetCapabilitiesRequest) (*csi.GroupControllerGetCapabilitiesResponse, error) {
 	log.Info("GroupControllerGetCapabilities called")
 	defer log.Info("GroupControllerGetCapabilities completed")
 
@@ -49,7 +61,7 @@ func (s *Service) GroupControllerGetCapabilities(_ context.Context, _ *csi.Group
 }
 
 // CreateVolumeGroupSnapshot creates a volume group snapshot (CSI standard implementation)
-func (s *Service) CreateVolumeGroupSnapshot(ctx context.Context, req *csi.CreateVolumeGroupSnapshotRequest) (*csi.CreateVolumeGroupSnapshotResponse, error) {
+func (g *GroupControllerService) CreateVolumeGroupSnapshot(ctx context.Context, req *csi.CreateVolumeGroupSnapshotRequest) (*csi.CreateVolumeGroupSnapshotResponse, error) {
 	log.Infof("CreateVolumeGroupSnapshot (CSI) called with name: %s, source_volume_ids: %v", req.Name, req.SourceVolumeIds)
 	defer log.Info("CreateVolumeGroupSnapshot (CSI) completed")
 
@@ -66,7 +78,7 @@ func (s *Service) CreateVolumeGroupSnapshot(ctx context.Context, req *csi.Create
 		arrayID = parsedVolHandle[1]
 	}
 
-	arr, ok := s.Arrays()[arrayID]
+	arr, ok := g.svc.Arrays()[arrayID]
 	if !ok {
 		return nil, status.Errorf(codes.InvalidArgument, "failed to find array with ID %s", arrayID)
 	}
@@ -78,7 +90,7 @@ func (s *Service) CreateVolumeGroupSnapshot(ctx context.Context, req *csi.Create
 	}
 
 	// Create or get existing volume group
-	existingVgID, err := s.getOrCreateVolumeGroup(ctx, arr, req.Name, sourceVols)
+	existingVgID, err := g.getOrCreateVolumeGroup(ctx, arr, req.Name, sourceVols)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +114,7 @@ func (s *Service) CreateVolumeGroupSnapshot(ctx context.Context, req *csi.Create
 	}
 
 	// Convert to CSI response format
-	groupSnapshot := s.convertToCSIGroupSnapshot(volGroup, req.SourceVolumeIds, arrayID)
+	groupSnapshot := g.convertToCSIGroupSnapshot(volGroup, req.SourceVolumeIds, arrayID)
 
 	return &csi.CreateVolumeGroupSnapshotResponse{
 		GroupSnapshot: groupSnapshot,
@@ -110,7 +122,7 @@ func (s *Service) CreateVolumeGroupSnapshot(ctx context.Context, req *csi.Create
 }
 
 // DeleteVolumeGroupSnapshot deletes a volume group snapshot
-func (s *Service) DeleteVolumeGroupSnapshot(ctx context.Context, req *csi.DeleteVolumeGroupSnapshotRequest) (*csi.DeleteVolumeGroupSnapshotResponse, error) {
+func (g *GroupControllerService) DeleteVolumeGroupSnapshot(ctx context.Context, req *csi.DeleteVolumeGroupSnapshotRequest) (*csi.DeleteVolumeGroupSnapshotResponse, error) {
 	log.Infof("DeleteVolumeGroupSnapshot called with group_snapshot_id: %s", req.GroupSnapshotId)
 	defer log.Info("DeleteVolumeGroupSnapshot completed")
 
@@ -130,13 +142,13 @@ func (s *Service) DeleteVolumeGroupSnapshot(ctx context.Context, req *csi.Delete
 	if len(parts) >= 2 {
 		arrayID = parts[1]
 		var ok bool
-		arr, ok = s.Arrays()[arrayID]
+		arr, ok = g.svc.Arrays()[arrayID]
 		if !ok {
 			return nil, status.Errorf(codes.InvalidArgument, "failed to find array with ID %s", arrayID)
 		}
 	} else {
 		// If no array specified, try default array
-		arr = s.DefaultArray()
+		arr = g.svc.DefaultArray()
 		arrayID = arr.GlobalID
 	}
 
@@ -156,7 +168,7 @@ func (s *Service) DeleteVolumeGroupSnapshot(ctx context.Context, req *csi.Delete
 }
 
 // GetVolumeGroupSnapshot retrieves information about an existing volume group snapshot
-func (s *Service) GetVolumeGroupSnapshot(ctx context.Context, req *csi.GetVolumeGroupSnapshotRequest) (*csi.GetVolumeGroupSnapshotResponse, error) {
+func (g *GroupControllerService) GetVolumeGroupSnapshot(ctx context.Context, req *csi.GetVolumeGroupSnapshotRequest) (*csi.GetVolumeGroupSnapshotResponse, error) {
 	log.Infof("GetVolumeGroupSnapshot called with group_snapshot_id: %s", req.GroupSnapshotId)
 	defer log.Info("GetVolumeGroupSnapshot completed")
 
@@ -176,13 +188,13 @@ func (s *Service) GetVolumeGroupSnapshot(ctx context.Context, req *csi.GetVolume
 	if len(parts) >= 2 {
 		arrayID = parts[1]
 		var ok bool
-		arr, ok = s.Arrays()[arrayID]
+		arr, ok = g.svc.Arrays()[arrayID]
 		if !ok {
 			return nil, status.Errorf(codes.InvalidArgument, "failed to find array with ID %s", arrayID)
 		}
 	} else {
 		// If no array specified, try default array
-		arr = s.DefaultArray()
+		arr = g.svc.DefaultArray()
 		arrayID = arr.GlobalID
 	}
 
@@ -205,7 +217,7 @@ func (s *Service) GetVolumeGroupSnapshot(ctx context.Context, req *csi.GetVolume
 	}
 
 	// Convert to CSI response format
-	groupSnapshot := s.convertToCSIGroupSnapshot(volGroup, sourceVolumeIDs, arrayID)
+	groupSnapshot := g.convertToCSIGroupSnapshot(volGroup, sourceVolumeIDs, arrayID)
 
 	return &csi.GetVolumeGroupSnapshotResponse{
 		GroupSnapshot: groupSnapshot,
@@ -215,7 +227,7 @@ func (s *Service) GetVolumeGroupSnapshot(ctx context.Context, req *csi.GetVolume
 // validateCreateVolumeGroupSnapshotRequest validates the CSI CreateVolumeGroupSnapshot request
 func validateCreateVolumeGroupSnapshotRequest(req *csi.CreateVolumeGroupSnapshotRequest) error {
 	if req.Name == "" {
-		return status.Error(codes.InvalidArgument, "name is required")
+		return status.Error(codes.InvalidArgument, "Name is required")
 	}
 
 	// Name must be less than 28 chars because snapshots are named with -<index>
@@ -224,19 +236,19 @@ func validateCreateVolumeGroupSnapshotRequest(req *csi.CreateVolumeGroupSnapshot
 	}
 
 	if len(req.SourceVolumeIds) == 0 {
-		return status.Error(codes.InvalidArgument, "source_volume_ids is required")
+		return status.Error(codes.InvalidArgument, "Source volumes are not present")
 	}
 
 	return nil
 }
 
 // getOrCreateVolumeGroup gets an existing volume group or creates a new one
-func (s *Service) getOrCreateVolumeGroup(ctx context.Context, arr *array.PowerStoreArray, name string, sourceVols []string) (string, error) {
+func (g *GroupControllerService) getOrCreateVolumeGroup(ctx context.Context, arr *array.PowerStoreArray, name string, sourceVols []string) (string, error) {
 	// Check if volume group already exists
 	gotVg, err := arr.GetClient().GetVolumeGroupByName(ctx, name)
 	if err != nil {
 		if apiError, ok := err.(gopowerstore.APIError); !(ok && apiError.NotFound()) {
-			return "", status.Errorf(codes.Internal, "error getting volume group by name: %s", err.Error())
+			return "", status.Errorf(codes.Internal, "Error getting volume group by name: %s", err.Error())
 		}
 	}
 
@@ -280,7 +292,7 @@ func (s *Service) getOrCreateVolumeGroup(ctx context.Context, arr *array.PowerSt
 }
 
 // convertToCSIGroupSnapshot converts PowerStore volume group to CSI VolumeGroupSnapshot
-func (s *Service) convertToCSIGroupSnapshot(volGroup gopowerstore.VolumeGroup, sourceVolumeIDs []string, arrayID string) *csi.VolumeGroupSnapshot {
+func (g *GroupControllerService) convertToCSIGroupSnapshot(volGroup gopowerstore.VolumeGroup, sourceVolumeIDs []string, arrayID string) *csi.VolumeGroupSnapshot {
 	// Parse creation time
 	creationTime, _ := time.Parse(time.RFC3339, volGroup.CreationTimeStamp)
 
@@ -323,7 +335,7 @@ func (s *Service) convertToCSIGroupSnapshot(volGroup gopowerstore.VolumeGroup, s
 	}
 
 	return &csi.VolumeGroupSnapshot{
-		GroupSnapshotId: volGroup.ID + "/" + arrayID,
+		GroupSnapshotId: volGroup.ID,
 		Snapshots:       snapshots,
 		CreationTime:    timestamppb.New(creationTime),
 		ReadyToUse:      readyToUse,

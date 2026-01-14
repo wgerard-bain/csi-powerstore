@@ -31,15 +31,18 @@ import (
 )
 
 var _ = ginkgo.Describe("GroupController", func() {
+	var groupCtrlSvc *GroupControllerService
+
 	ginkgo.BeforeEach(func() {
 		setVariables()
+		groupCtrlSvc = NewGroupControllerService(ctrlSvc)
 	})
 
 	ginkgo.Describe("calling GroupControllerGetCapabilities()", func() {
 		ginkgo.When("getting group controller capabilities", func() {
 			ginkgo.It("should return CREATE_DELETE_GET_VOLUME_GROUP_SNAPSHOT capability", func() {
 				req := &csi.GroupControllerGetCapabilitiesRequest{}
-				res, err := ctrlSvc.GroupControllerGetCapabilities(context.Background(), req)
+				res, err := groupCtrlSvc.GroupControllerGetCapabilities(context.Background(), req)
 
 				gomega.Expect(err).To(gomega.BeNil())
 				gomega.Expect(res).ToNot(gomega.BeNil())
@@ -86,7 +89,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 					Name:            validGroupName,
 					SourceVolumeIds: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).To(gomega.BeNil())
 				gomega.Expect(res).ToNot(gomega.BeNil())
@@ -131,7 +134,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 					Name:            validGroupName,
 					SourceVolumeIds: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).To(gomega.BeNil())
 				gomega.Expect(res).ToNot(gomega.BeNil())
@@ -145,7 +148,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 				req := &csi.CreateVolumeGroupSnapshotRequest{
 					SourceVolumeIds: []string{validBaseVolID + "/" + firstValidID + "/scsi"},
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).ToNot(gomega.BeNil())
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("Name"))
@@ -157,7 +160,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 					Name:            "this-name-is-way-too-long-for-vgs",
 					SourceVolumeIds: []string{validBaseVolID + "/" + firstValidID + "/scsi"},
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).ToNot(gomega.BeNil())
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("27 character"))
@@ -168,7 +171,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 				req := &csi.CreateVolumeGroupSnapshotRequest{
 					Name: validGroupName,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).ToNot(gomega.BeNil())
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("Source volumes"))
@@ -221,7 +224,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 					Name:            validGroupName,
 					SourceVolumeIds: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).To(gomega.BeNil())
 				gomega.Expect(res).ToNot(gomega.BeNil())
@@ -240,7 +243,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 					Name:            validGroupName,
 					SourceVolumeIds: sourceVols,
 				}
-				res, err := ctrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.CreateVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).ToNot(gomega.BeNil())
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("Error getting volume group by name"))
@@ -252,19 +255,13 @@ var _ = ginkgo.Describe("GroupController", func() {
 	ginkgo.Describe("calling DeleteVolumeGroupSnapshot()", func() {
 		ginkgo.When("deleting volume group snapshot successfully", func() {
 			ginkgo.It("should delete an existing volume group snapshot", func() {
-				clientMock.On("GetVolumeGroup", mock.Anything, validGroupID).
-					Return(gopowerstore.VolumeGroup{
-						ID:                 validGroupID,
-						ProtectionPolicyID: validPolicyID,
-						Volumes:            []gopowerstore.Volume{},
-					}, nil)
 				clientMock.On("DeleteVolumeGroup", mock.Anything, validGroupID).
 					Return(gopowerstore.EmptyResponse(""), nil)
 
 				req := &csi.DeleteVolumeGroupSnapshotRequest{
 					GroupSnapshotId: validGroupID + "/" + firstValidID,
 				}
-				res, err := ctrlSvc.DeleteVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.DeleteVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).To(gomega.BeNil())
 				gomega.Expect(res).ToNot(gomega.BeNil())
@@ -276,7 +273,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 				req := &csi.DeleteVolumeGroupSnapshotRequest{
 					GroupSnapshotId: "",
 				}
-				res, err := ctrlSvc.DeleteVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.DeleteVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).ToNot(gomega.BeNil())
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("group_snapshot_id"))
@@ -286,30 +283,6 @@ var _ = ginkgo.Describe("GroupController", func() {
 
 		ginkgo.When("volume group snapshot not found", func() {
 			ginkgo.It("should succeed (idempotent delete)", func() {
-				clientMock.On("GetVolumeGroup", mock.Anything, validGroupID).
-					Return(gopowerstore.VolumeGroup{}, gopowerstore.APIError{
-						ErrorMsg: &api.ErrorMsg{
-							StatusCode: http.StatusNotFound,
-						},
-					})
-
-				req := &csi.DeleteVolumeGroupSnapshotRequest{
-					GroupSnapshotId: validGroupID + "/" + firstValidID,
-				}
-				res, err := ctrlSvc.DeleteVolumeGroupSnapshot(context.Background(), req)
-
-				gomega.Expect(err).To(gomega.BeNil())
-				gomega.Expect(res).ToNot(gomega.BeNil())
-			})
-		})
-
-		ginkgo.When("idempotent delete when already deleted", func() {
-			ginkgo.It("should succeed when DeleteVolumeGroup returns not found", func() {
-				clientMock.On("GetVolumeGroup", mock.Anything, validGroupID).
-					Return(gopowerstore.VolumeGroup{
-						ID:                 validGroupID,
-						ProtectionPolicyID: validPolicyID,
-					}, nil)
 				clientMock.On("DeleteVolumeGroup", mock.Anything, validGroupID).
 					Return(gopowerstore.EmptyResponse(""), gopowerstore.APIError{
 						ErrorMsg: &api.ErrorMsg{
@@ -320,7 +293,26 @@ var _ = ginkgo.Describe("GroupController", func() {
 				req := &csi.DeleteVolumeGroupSnapshotRequest{
 					GroupSnapshotId: validGroupID + "/" + firstValidID,
 				}
-				res, err := ctrlSvc.DeleteVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.DeleteVolumeGroupSnapshot(context.Background(), req)
+
+				gomega.Expect(err).To(gomega.BeNil())
+				gomega.Expect(res).ToNot(gomega.BeNil())
+			})
+		})
+
+		ginkgo.When("idempotent delete when already deleted", func() {
+			ginkgo.It("should succeed when DeleteVolumeGroup returns not found", func() {
+				clientMock.On("DeleteVolumeGroup", mock.Anything, validGroupID).
+					Return(gopowerstore.EmptyResponse(""), gopowerstore.APIError{
+						ErrorMsg: &api.ErrorMsg{
+							StatusCode: http.StatusNotFound,
+						},
+					})
+
+				req := &csi.DeleteVolumeGroupSnapshotRequest{
+					GroupSnapshotId: validGroupID + "/" + firstValidID,
+				}
+				res, err := groupCtrlSvc.DeleteVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).To(gomega.BeNil())
 				gomega.Expect(res).ToNot(gomega.BeNil())
@@ -329,11 +321,6 @@ var _ = ginkgo.Describe("GroupController", func() {
 
 		ginkgo.When("API errors occur", func() {
 			ginkgo.It("should fail when DeleteVolumeGroup returns internal error", func() {
-				clientMock.On("GetVolumeGroup", mock.Anything, validGroupID).
-					Return(gopowerstore.VolumeGroup{
-						ID:                 validGroupID,
-						ProtectionPolicyID: validPolicyID,
-					}, nil)
 				clientMock.On("DeleteVolumeGroup", mock.Anything, validGroupID).
 					Return(gopowerstore.EmptyResponse(""), gopowerstore.APIError{
 						ErrorMsg: &api.ErrorMsg{
@@ -345,7 +332,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 				req := &csi.DeleteVolumeGroupSnapshotRequest{
 					GroupSnapshotId: validGroupID + "/" + firstValidID,
 				}
-				res, err := ctrlSvc.DeleteVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.DeleteVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).ToNot(gomega.BeNil())
 				gomega.Expect(res).To(gomega.BeNil())
@@ -378,7 +365,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 				req := &csi.GetVolumeGroupSnapshotRequest{
 					GroupSnapshotId: validGroupID + "/" + firstValidID,
 				}
-				res, err := ctrlSvc.GetVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.GetVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).To(gomega.BeNil())
 				gomega.Expect(res).ToNot(gomega.BeNil())
@@ -392,7 +379,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 				req := &csi.GetVolumeGroupSnapshotRequest{
 					GroupSnapshotId: "",
 				}
-				res, err := ctrlSvc.GetVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.GetVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).ToNot(gomega.BeNil())
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("group_snapshot_id"))
@@ -412,7 +399,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 				req := &csi.GetVolumeGroupSnapshotRequest{
 					GroupSnapshotId: validGroupID + "/" + firstValidID,
 				}
-				res, err := ctrlSvc.GetVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.GetVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).ToNot(gomega.BeNil())
 				gomega.Expect(err.Error()).To(gomega.ContainSubstring("not found"))
@@ -425,7 +412,7 @@ var _ = ginkgo.Describe("GroupController", func() {
 				req := &csi.GetVolumeGroupSnapshotRequest{
 					GroupSnapshotId: validGroupID + "/invalid-array-id",
 				}
-				res, err := ctrlSvc.GetVolumeGroupSnapshot(context.Background(), req)
+				res, err := groupCtrlSvc.GetVolumeGroupSnapshot(context.Background(), req)
 
 				gomega.Expect(err).ToNot(gomega.BeNil())
 				gomega.Expect(res).To(gomega.BeNil())

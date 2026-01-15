@@ -1609,9 +1609,14 @@ func (s *Service) ControllerGetVolume(ctx context.Context, req *csi.ControllerGe
 
 // RegisterAdditionalServers registers replication extension
 func (s *Service) RegisterAdditionalServers(server *grpc.Server) {
+	// Existing Dell extensions (keep for backward compatibility)
 	csiext.RegisterReplicationServer(server, s)
 	vgsext.RegisterVolumeGroupSnapshotServer(server, s)
 	podmon.RegisterPodmonServer(server, s)
+
+	// CSI standard GroupController service (CSI v1.8+)
+	// Uses a wrapper to avoid method signature conflict with Dell extension
+	csi.RegisterGroupControllerServer(server, NewGroupControllerService(s))
 }
 
 // ProbeController probes the controller service
